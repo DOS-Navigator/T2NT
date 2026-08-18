@@ -1,56 +1,31 @@
-cmake_minimum_required(VERSION 3.10)
+cmake_minimum_required(VERSION 3.15)
 
-project(t2nt LANGUAGES CXX C)
+project(t2nt LANGUAGES CXX)
 
-# Parameterize compiler using CXX and CC
-set(CMAKE_CXX_STANDARD 11)
-set(CMAKE_C_STANDARD 99)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Compiler-specific options
 if(MSVC)
-    add_definitions(-D_CRT_SECURE_NO_WARNINGS) # Disable deprecation warnings
-    add_compile_options(/W4) # Warning level 4
+    add_compile_options(/W4 /permissive- /EHsc)
+    add_definitions(-D_CRT_SECURE_NO_WARNINGS)
 else()
-    add_compile_options(-Wall -Wextra -pedantic) # Enable all major warnings
+    add_compile_options(-Wall -Wextra -pedantic)
 endif()
 
-# Source files
-set(SOURCES 
-  src/main.cpp
-  src/lexer/scanner.l
-  src/parser/grammar.y
-  src/parser/ast.cpp
-  src/ir/ir.cpp
-  src/codegen/nasmgen.cpp
+# No Flex/Bison, and no external dependencies of any kind: the scanner and
+# parser are hand written so the tool builds natively on Windows with only a
+# C++17 compiler (MSVC, MinGW or clang).
+add_executable(t2nt
+    src/main.cpp
+    src/lexer/lexer.cpp
+    src/parser/parser.cpp
+    src/ir/ir.cpp
+    src/codegen/nasmgen.cpp
 )
 
-set(FL_LIBRARY "C:/tools/msys64/usr/lib/libfl.a")
+target_include_directories(t2nt PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
-
-# Flex/Bison generated files  
-find_package(FLEX REQUIRED)
-find_package(BISON REQUIRED)
-
-flex_target(Scanner src/lexer/scanner.l ${CMAKE_CURRENT_BINARY_DIR}/scanner.cpp) 
-bison_target(Grammar src/parser/grammar.y ${CMAKE_CURRENT_BINARY_DIR}/grammar.cpp)
-
-add_flex_bison_dependency(Scanner Grammar)
-
-list(APPEND SOURCES ${BISON_Grammar_OUTPUTS} ${FLEX_Scanner_OUTPUTS})
-
-# Executable
-add_executable(t2nt ${SOURCES}) 
-
-# Link flex/bison libraries as needed
-target_link_libraries(t2nt ${FLEX_LIBRARIES} ${BISON_LIBRARIES})
-
-# If you need to link against Windows libraries, do it here.
-if(WIN32)
-    # e.g., target_link_libraries(t2nt some_windows_lib)
-endif()
-
-# Include the directory where the flex/bison generated files are.
-target_include_directories(t2nt PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
-
-# Install to bin directory
 install(TARGETS t2nt RUNTIME DESTINATION bin)
+
+enable_testing()
+add_test(NAME help COMMAND t2nt --help)
