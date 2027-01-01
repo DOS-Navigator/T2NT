@@ -12,6 +12,7 @@ import argparse
 import concurrent.futures
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -193,7 +194,11 @@ def run(*args):
 def assemble(nasm, src, fmt="bin", symbol=""):
     dst = src.with_suffix("." + fmt)
     rc, msg = run(nasm, *(["-d" + symbol] if symbol else []), "-f", fmt, "-o", dst, src)
-    errors = [x.split(":", 2)[-1].strip() for x in msg.splitlines() if "error" in x or "fatal" in x]
+    text, errors = src.read_bytes().decode("latin-1").split("\n"), []
+    for x in msg.splitlines():
+        m = re.search(r":(\d+): (?:error|fatal): (.*)", x)
+        if m:
+            errors.append(f"{m[2]}: {text[int(m[1]) - 1].strip()}")
     return (dst.read_bytes() if rc == 0 else None), errors
 
 
