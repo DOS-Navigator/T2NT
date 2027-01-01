@@ -81,6 +81,7 @@ CASES = [
     ("jump to a label before data", "a: db 1\njmp a", "01 ebfd"),
     ("jmp $+2", "jmp $+2", "eb00"),
     ("loop $", "loop $", "e2fe"),
+    ("jcxz short", "l: jcxz short l", "e3fe"),
     ("long conditional jump", "jz l\ndb 200 dup (0)\nl:", "7503e9c800" + "00" * 200),
 
     # --- procedures

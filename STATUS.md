@@ -104,8 +104,8 @@ in MASM mode, a code label as an operand without `OFFSET`.
     python tests/run_tests.py bin/t2nt.exe --modules ../DNR/src/asm
     python tests/against_ml.py bin/t2nt.exe <ml.exe> ../DNR/src/asm [--cases]
 
-`run_tests.py` holds 129 small sources with known machine code, ten of which
-must be refused. 103 of them were confirmed with `ml.exe` (`--cases`); most of
+`run_tests.py` holds 130 small sources with known machine code, ten of which
+must be refused. 104 of them were confirmed with `ml.exe` (`--cases`); most of
 the others use TASM syntax it does not read. With `--modules` it also checks
 that the modules still give the code that was compared with `ml.exe`, by the
 fingerprints in `tests/modules.json`. GitHub runs it on Linux and Windows.

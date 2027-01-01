@@ -358,6 +358,8 @@ private:
         }
         std::vector<Token> t = lexText(s.args[0]);
         bool nearPtr = t.size() > 2 && t[0].is("NEAR") && t[1].is("PTR");
+        // these have no long form, and NASM 2.16 stumbles over the word
+        if (m[0] == 'L' || m == "JCXZ" || m == "JECXZ") v.isShort = false;
         code(op + (v.isShort ? "short " : nearPtr ? "near " : "") + v.text);
     }
     std::set<std::string> externs;
