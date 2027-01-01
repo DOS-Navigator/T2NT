@@ -91,6 +91,9 @@ in MASM mode, a code label as an operand without `OFFSET`.
 - `OFFSET x` in a grouped segment counts from the group, as IDEAL mode and
   programs with `DS` on the group need. MASM 5.1 counts from the segment.
   They differ only if other segments come first in the group.
+- NASM 3.01 rejects `GLOBAL` for a name that is also an instruction, even with
+  the `$` prefix. `GETCPU` exports `CPUID` and needs another version; 3.02
+  accepts it.
 - With `.MODEL` and a C language TASM puts an underscore in front of public
   names. t2nt does not, and says so.
 - In models with several code segments the segment is called `_TEXT`, and
