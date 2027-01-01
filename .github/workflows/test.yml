@@ -1,0 +1,49 @@
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # the modules t2nt was written for; not copied here, they have their own licence
+      - uses: actions/checkout@v4
+        with:
+          repository: DOS-Navigator/DNR
+          ref: a5a1c36ea0f53f89519093148bcd5fdda3581eaf
+          path: dnr
+          sparse-checkout: src/asm
+
+      - name: Install NASM (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y nasm
+
+      - name: Install NASM (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          choco install nasm -y --no-progress
+          "C:\Program Files\NASM" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DT2NT_MODULES=${{ github.workspace }}/dnr/src/asm
+          cmake --build build --config Release
+
+      - name: Test
+        run: |
+          nasm -v
+          ctest --test-dir build -C Release --output-on-failure

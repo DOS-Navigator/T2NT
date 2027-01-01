@@ -8,7 +8,7 @@
 //   -h, --help      this text
 
 #include "t2nt.h"
-#include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <iostream>
@@ -69,12 +69,22 @@ int main(int argc, char** argv) {
             outPath = inPath + ".nasm";
     }
 
+    // `t2nt file.nasm` would otherwise replace the source with its translation
+    std::error_code ec;
+    if (!toStdout && std::filesystem::equivalent(inPath, outPath, ec)) {
+        std::cerr << "t2nt: output '" << outPath << "' is the input file; name another output\n";
+        return 1;
+    }
+
     std::vector<std::string> diags;
     SymbolTable syms;
 
-    std::vector<Line> lines = lex(src);
-    std::vector<Stmt> prog  = parse(lines, syms, diags);
-    std::string out         = generateNasm(prog, syms, inPath, diags);
+    std::string dir = std::filesystem::path(inPath).parent_path().string();
+    std::vector<Line> lines = loadLines(src, dir, diags);
+    lines = expandMacros(lines, diags);
+    scopeLocals(lines, syms, diags);
+    std::vector<Stmt> prog = parse(lines, syms, diags);
+    std::string out        = generateNasm(prog, syms, inPath, diags);
 
     if (toStdout) {
         std::cout << out;
@@ -83,6 +93,7 @@ int main(int argc, char** argv) {
         if (!g) { std::cerr << "t2nt: cannot write '" << outPath << "'\n"; return 1; }
         g << out;
         g.close();
+        if (!g) { std::cerr << "t2nt: cannot write '" << outPath << "'\n"; return 1; }
         if (!quiet)
             std::cerr << "t2nt: " << inPath << " -> " << outPath
                       << "  (" << lines.size() << " lines, "

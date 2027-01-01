@@ -1,85 +1,108 @@
 # T2NT status
 
-Measured on native Windows 11, 2026-08-18.
+Measured on Windows 11 with NASM 3.02, 2027-01-01.
 
 ## What this is
 
-`t2nt` transpiles 16-bit TASM/MASM assembly to NASM syntax. It is a
-self-contained C++17 program with **no external dependencies** - no Flex,
-no Bison, no MSYS/Cygwin. It builds with MSVC, MinGW g++ or clang++.
+`t2nt` translates 16-bit TASM and MASM assembly to NASM. It is a
+self-contained C++17 program with no external dependencies.
 
     build.bat                       # -> bin\t2nt.exe
-    t2nt <input.tasm> [output.nasm] [-v|-q|--stdout]
+    t2nt <input.asm> [output.nasm] [-v|-q|--stdout]
 
-Exit codes: `0` clean, `1` usage/IO error, `3` translated with diagnostics.
+Exit codes: `0` clean, `1` usage or file error, `3` translated with
+diagnostics.
 
-## Why the architecture changed
+What cannot be translated faithfully does not assemble: it becomes a `%error`
+line in the output and a diagnostic. NASM then stops there instead of
+assembling something else.
 
-`main` carried a Flex/Bison skeleton whose `CMakeLists.txt` hardcoded
-`C:/tools/msys64/usr/lib/libfl.a`, and whose `main.cpp`, `ast.cpp`, `ir.cpp`
-and `nasmgen.cpp` were **0 bytes**.
+## The ten modules of DOS Navigator
 
-The `tasm-to-nasm-transpiler` branch had a real parser, but its code
-generator did not translate: its own committed fixture, `test.nasm`, is
-byte-identical to `test.tasm` apart from an appended `end main`, still
-emitting `main proc`, `.model` and `endp` - none of which is valid NASM.
+All ten `.ASM` files in `DOS-Navigator/DNR` translate without diagnostics and
+assemble with `nasm -f obj`. `DN` and `VGA33`, which are `.COM` programs, also
+assemble with `nasm -f bin`.
 
-Assembly is line-oriented, so a hand-written scanner is both simpler and
-more faithful (it preserves comments and columns, which a transpiler must).
-Dropping Flex/Bison also removes the last reason to install MSYS.
+TASM does not run on 64-bit Windows, so the result was compared with another
+assembler that reads the original sources: Microsoft's `ml.exe`, which still
+writes 16-bit object files. `tests/against_ml.py` takes both objects apart and
+compares every instruction, and every address the linker fills in with its
+target and frame.
 
-## Verified results
+| Module | Instructions | Linker addresses | Against `ml.exe` |
+|---|---|---|---|
+| CPUTYPE | 201 | 2 | the same |
+| DN | 1073 | 64 | the same |
+| FORMAT | 155 | 0 | the same |
+| GETCPU | 291 | 19 | the same |
+| LZWC2 | 322 | 213 | the same |
+| LZWD2 | 139 | 72 | the same |
+| SYSINT | 364 | 38 | the same |
+| SYSINT with `_DPMI_` | 414 | 47 | the same, see `OFFSET` below |
+| UUE2INC | 325 | | the same but for procedure frames |
+| VGA33 | 229 | 0 | the same |
+| _MHZ | 254 | 1 | the same |
 
-Against the ten TASM modules in `DOS-Navigator/DNR`:
+Instruction counts include data, which is disassembled along with the code.
 
-| Module   | Transpiles | NASM assembles | Note |
-|----------|-----------|----------------|------|
-| VGA33    | yes | **yes** (`-f bin`) | output **byte-identical** to the hand-converted reference on the DNR `initial-analysis-and-toolchain-investigation` branch (SHA-256 match, 150 bytes) |
-| _MHZ     | yes | **yes** (`-f obj`) | assembles clean; flat binary is 501 B vs the hand-converted 498 B, so **not** byte-identical - difference not yet explained |
-| GETCPU   | yes | no (1 error)   | |
-| LZWD2    | yes | no (4 errors)  | |
-| FORMAT   | yes | no (5 errors)  | |
-| SYSINT   | yes | no (6 errors)  | |
-| LZWC2    | yes | no (6 errors)  | |
-| CPUTYPE  | yes | no (11 errors) | |
-| DN       | yes | no (13 errors) | |
-| UUE2INC  | yes | no (26 errors) | `LOCAL`/`ARG` macro directives unimplemented |
+What this does not show:
 
-**2 of 10 assemble clean.** All ten transpile without crashing.
+- The reference is `ml.exe`, not TASM. TASM's own choice between two encodings
+  of one instruction, or between a short and a long jump, may differ.
+- For UUE2INC both assemblers write the entry and exit of each procedure
+  themselves. The argument offsets agree; the instructions differ (`leave`
+  against `mov sp,bp` and `pop bp`) and so does the place of its one local
+  byte. TASM's own choice there is not known.
+- `ml.exe` needs the TASM-only spellings (IDEAL mode, `LOCALS`) rewritten
+  first. The test does that with its own regular expressions, without t2nt.
+- Nothing was linked into a program and run.
 
-## Translations implemented
+## What is translated
 
-- Memory semantics: bare data symbols gain brackets (`mov ax,var` ->
-  `mov ax,[var]`). This is the transform that requires a symbol table and
-  is the main reason a transpiler beats sed.
-- `byte ptr X` -> `byte [X]`; `ptr` dropped, size hoisted out of brackets
-  (`[word ptr T+2]` -> `word [T+2]`), and accepted after a segment
-  override (`ds:word ptr [x]`).
-- `es:[di]` -> `[es:di]`; `var[bx]` -> `[var+bx]`; `offset X` -> `X`.
-- `SEGMENT byte use16 public 'CODE'` -> `SEGMENT n ALIGN=1 PUBLIC CLASS=CODE USE16`.
-- `PROC`/`ENDP` -> labels; `PUBLIC`/`EXTRN` -> `GLOBAL`/`EXTERN`.
-- `MACRO`/`ENDM` -> `%macro`/`%endmacro` with `p` -> `%1`; `IFNB <p>` ->
-  `%if %0 >= n`.
-- `REPT`/`ENDM` -> `%rep`/`%endrep`.
-- `N dup(v)` -> `times N db v`; `dup(?)`/`?` -> `resb N`.
-- Multi-value `EQU` and memory-alias `EQU` -> `%define`.
-- TASM **IDEAL mode**: `IDEAL`, `MODEL`, `CODESEG`, `P8086`/`P386`,
-  `JUMPS`, `LOCALS`, `TITLE`, and directive-first forms (`PROC name FAR`).
-- `LOCALS @@` local labels: `@@Low` -> `.Low`.
-- `PUSH Di Si` -> two `push` instructions.
-- Labels colliding with NASM keywords get a `$` prefix - DNR's `GETCPU.ASM`
-  really does declare `CPU PROC NEAR`.
-- Expression operators: `not`/`shl`/`shr`/`and`/`or`/`xor`/`mod` -> `~ << >> & | ^ %`.
-- `ASSUME`, `.MODEL`, `END` and `ENDS` are emitted as `; [t2nt]` comments
-  so nothing is silently lost.
+- **Operands** are evaluated as typed expressions, not rewritten as text:
+  contents or address, size from the variable, `PTR` anywhere TASM allows it,
+  `v[bx][si]+2`, `.field`, equates that stand for operands.
+- **Segment registers** follow `ASSUME`: a variable only `CS` reaches gets `cs:`.
+- **Calls and jumps** through a dword variable are far; a call to a far
+  procedure, and `ret` in one, are far too.
+- **Procedures** with a language (`.MODEL TPASCAL`, `PROC PASCAL`): `ARG`,
+  `LOCAL` and `USES` write the entry and exit code.
+- **Macros** stay NASM macros where that is safe and are expanded where their
+  arguments, `ASSUME` or `RET` would change the meaning.
+- **Local labels** (`LOCALS`, IDEAL mode) keep TASM's scope.
+- **Numbers**: TASM's operator precedence, `'AB'` = 4142h, true = -1, `RADIX`.
+- **Data**: nested and mixed `DUP`, `?`, `STRUC` with initial values, far
+  pointers in `dd`.
+- `SEGMENT`, `GROUP`, `.MODEL`, `EXTRN`, `INCLUDE`, `IF`..., `REPT`, `IRP`.
+- Names NASM reserves get its `$` prefix; names keep the case of their
+  definition, as TASM ignores case and NASM does not.
 
-## Known gaps
+## Refused, with a message
 
-1. `LOCAL` and `ARG` inside macros (all 26 UUE2INC errors).
-2. `STRUC` field references (`[bx].field`).
-3. `rep lods byte [es:si]` - NASM rejects the sized form here.
-4. Forward-referenced data symbols: the symbol table is built in one pass,
-   so a symbol first *used* before it is *defined* is not bracketed. This is
-   the likely cause of several "inconsistently redefined" errors.
-5. `.386`-gated instruction selection: `CPU` is emitted from the highest
-   directive seen, which is not always what the source intends per-section.
+`RECORD`, `UNION`, `ENUM`, TASM's object extensions, `WHILE`, `EXITM`,
+`GOTO`, `COMM`, `STARTUPCODE`, `.EXIT`, the `ERR` family, nested structures,
+`%` in macro arguments, `.MODEL FLAT`.
+
+Refused because assemblers disagree or TASM's reading is unclear: `mov ax,[5]`
+in MASM mode, a code label as an operand without `OFFSET`.
+
+## Known differences
+
+- `OFFSET x` in a grouped segment counts from the group, as IDEAL mode and
+  programs with `DS` on the group need. MASM 5.1 counts from the segment.
+  They differ only if other segments come first in the group.
+- With `.MODEL` and a C language TASM puts an underscore in front of public
+  names. t2nt does not, and says so.
+- In models with several code segments the segment is called `_TEXT`, and
+  t2nt says so.
+
+## Tests
+
+    python tests/run_tests.py bin/t2nt.exe --modules ../DNR/src/asm
+    python tests/against_ml.py bin/t2nt.exe <ml.exe> ../DNR/src/asm [--cases]
+
+`run_tests.py` holds 129 small sources with known machine code, ten of which
+must be refused. 103 of them were confirmed with `ml.exe` (`--cases`); most of
+the others use TASM syntax it does not read. With `--modules` it also checks
+that the modules still give the code that was compared with `ml.exe`, by the
+fingerprints in `tests/modules.json`. GitHub runs it on Linux and Windows.

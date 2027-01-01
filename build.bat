@@ -20,7 +20,7 @@ if /I "%~1"=="clean" (
 
 if not exist "%OUT%" mkdir "%OUT%"
 
-set "FILES=%SRC%\main.cpp %SRC%\lexer\lexer.cpp %SRC%\parser\parser.cpp %SRC%\ir\ir.cpp %SRC%\codegen\nasmgen.cpp"
+set "FILES=%SRC%\main.cpp %SRC%\lexer\lexer.cpp %SRC%\macro\macro.cpp %SRC%\parser\parser.cpp %SRC%\ir\ir.cpp %SRC%\expr\expr.cpp %SRC%\codegen\nasmgen.cpp"
 
 REM --- locate MSVC if cl is not already on PATH -------------------------------
 where cl >nul 2>&1

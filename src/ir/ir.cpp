@@ -1,29 +1,32 @@
-// t2nt IR support - symbol table.
+// t2nt symbol table.
 //
-// The symbol table is what makes the memory-operand rewrite possible.
-// In TASM/MASM `mov ax, var` loads the CONTENTS of var; in NASM the same
-// text loads its ADDRESS. Getting that right requires knowing which bare
-// identifiers name data. Everything else about the translation is syntactic.
+// The symbol table is what makes the translation possible. In TASM
+// `mov ax, var` loads the CONTENTS of var with the size var was declared
+// with, through whichever segment register ASSUME says reaches it; in NASM
+// the same text loads its ADDRESS. All of that is known only from symbols.
 
 #include "../t2nt.h"
 
 namespace t2nt {
 
-void SymbolTable::add(const std::string& name, SymKind k, const std::string& sizeHint) {
-    if (name.empty()) return;
+Symbol& SymbolTable::add(const std::string& name, SymKind k, int size,
+                         const std::string& segment) {
     std::string key = upper(name);
     auto it = syms_.find(key);
     if (it == syms_.end()) {
         Symbol s;
-        s.name = name;
-        s.kind = k;
-        s.sizeHint = sizeHint;
-        syms_[key] = s;
-    } else {
-        // Promote Unknown to a real kind; keep the first concrete answer.
-        if (it->second.kind == SymKind::Unknown) it->second.kind = k;
-        if (it->second.sizeHint.empty()) it->second.sizeHint = sizeHint;
+        s.name    = name;
+        s.kind    = k;
+        s.size    = size;
+        s.segment = upper(segment);
+        it = syms_.emplace(key, s).first;
+    } else if (it->second.kind == SymKind::Unknown) {
+        it->second.kind = k;
+        it->second.size = size;
+        it->second.segment = upper(segment);
     }
+    ++it->second.defs;
+    return it->second;
 }
 
 const Symbol* SymbolTable::find(const std::string& name) const {
@@ -31,16 +34,19 @@ const Symbol* SymbolTable::find(const std::string& name) const {
     return (it == syms_.end()) ? nullptr : &it->second;
 }
 
-bool SymbolTable::isKnown(const std::string& name) const {
-    return find(name) != nullptr;
+Symbol* SymbolTable::find(const std::string& name) {
+    auto it = syms_.find(upper(name));
+    return (it == syms_.end()) ? nullptr : &it->second;
 }
 
-// Only Data and Extern-data symbols get bracketed. Code labels, equates,
-// segment names, struc names and macro names must stay bare.
-bool SymbolTable::isMemory(const std::string& name) const {
-    const Symbol* s = find(name);
-    if (!s) return false;
-    return s->kind == SymKind::Data || s->kind == SymKind::Extern;
+// TASM ignores case, NASM does not: every use takes the spelling of the
+// definition. Names NASM reserves get its `$` prefix.
+std::string nasmName(const SymbolTable& syms, const std::string& name) {
+    auto l = syms.localNames.find(upper(name));
+    if (l != syms.localNames.end()) return l->second;
+    const Symbol* s = syms.find(name);
+    std::string n = s ? s->name : name;
+    return isNasmReserved(n) ? "$" + n : n;
 }
 
 } // namespace t2nt
